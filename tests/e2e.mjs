@@ -1,6 +1,7 @@
 // Two people, two devices, one Secret Match, against a local Supabase.
 import assert from 'node:assert/strict';
 import { execSync, spawn } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createClient } from '@supabase/supabase-js';
@@ -10,21 +11,24 @@ const env = JSON.parse(execSync('npx supabase status -o json', { stdio: ['ignore
 const url = env.API_URL, port = 4179, site = `http://localhost:${port}`;
 assert.match(new URL(url).hostname, /^(127\.0\.0\.1|localhost)$/, 'refusing to run against a real project');
 const admin = createClient(url, env.SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-const password = crypto.randomUUID();
 const step = (s) => console.log('ok  ', s);
 
+// Start with two empty seats and one invite link, as on the first night.
 const { data: { users } } = await admin.auth.admin.listUsers();
-for (const [seat, name] of [['a', 'Ana'], ['b', 'Ben']]) {
-  const email = `${name.toLowerCase()}@example.test`;
-  let id = users.find((u) => u.email === email)?.id;
-  if (id) await admin.auth.admin.updateUserById(id, { password });
-  else id = (await admin.auth.admin.createUser({ email, password, email_confirm: true })).data.user.id;
-  const { error } = await admin.from('members').upsert({ user_id: id, seat, name }); assert.ifError(error);
-}
+for (const u of users.filter((u) => /@(example\.test|midnight-club\.invalid)$/.test(u.email))) await admin.auth.admin.deleteUser(u.id);
+const invite = randomUUID();
+await admin.from('invite').delete().not('code_hash', 'is', null);
+assert.ifError((await admin.from('invite').insert({ code_hash: createHash('sha256').update(invite).digest('hex') })).error);
+// Run the real club-join function in this process, standing in for the hosted one.
+let joinHandler;
+globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: env.SERVICE_ROLE_KEY })[k] }, serve: (h) => { joinHandler = h; } };
+await import('../supabase/functions/club-join/index.ts');
+const ask = async (body) => { const r = await joinHandler(new Request('http://join', { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, ...(await r.json()) }; };
+
 const wipe = async () => { for (const [t, c] of [['rounds', 'id'], ['watches', 'film_id'], ['reactions', 'film_id']]) await admin.from(t).delete().not(c, 'is', null); };
 await wipe();
 
-execSync('npx vite build --outDir test-results/site --logLevel error', { env: { ...process.env, VITE_SUPABASE_URL: url, VITE_SUPABASE_KEY: env.ANON_KEY }, stdio: 'inherit' });
+execSync('npx vite build --outDir test-results/site --logLevel error', { env: { ...process.env, VITE_SUPABASE_URL: url, VITE_SUPABASE_KEY: env.ANON_KEY, VITE_CLUB_AI: 'on' }, stdio: 'inherit' });
 const server = spawn('node', ['node_modules/vite/bin/vite.js', 'preview', '--outDir', 'test-results/site', '--port', String(port), '--strictPort'], { stdio: 'ignore' });
 const browser = await chromium.launch();
 let failed = false;
@@ -35,14 +39,33 @@ try {
     const page = await (await browser.newContext({ ...devices[device], serviceWorkers: 'block' })).newPage();
     page.problems = []; page.on('pageerror', (e) => page.problems.push(e.message));
     page.shot = (n) => page.screenshot({ path: `test-results/shots/${name}-${n}.png` });
-    await page.goto(site); await page.shot('0-door');
-    await page.getByLabel('Email').fill(`${name}@example.test`); await page.getByLabel('Password').fill(password);
-    await page.getByRole('button', { name: 'Come in' }).click();
+    await page.route('**/functions/v1/club-join', async (route) => {
+      const q = route.request(), r = await joinHandler(new Request('http://join', { method: q.method(), body: q.postData() ?? undefined }));
+      await route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() });
+    });
+    await page.goto(`${site}/#join=${invite}`);
+    await page.getByRole('button', { name: /This is me/ }).first().waitFor(); await page.shot('0-seats');
+    await page.getByRole('button', { name: /This is me/ }).first().click();
+    await page.getByLabel('Your name').fill(name[0].toUpperCase() + name.slice(1));
+    await page.shot('0-join'); await page.getByRole('button', { name: 'Take my seat' }).click();
+    // Face ID, played by Chromium's virtual authenticator.
+    const cdp = await page.context().newCDPSession(page); await cdp.send('WebAuthn.enable');
+    await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+    await page.getByRole('heading', { name: 'Lock your seat' }).waitFor(); await page.shot('0-faceid');
+    await page.getByRole('button', { name: 'Turn on Face ID' }).click();
     await page.getByRole('heading', { name: 'Secret Match' }).waitFor();
     return page;
   };
-  const [ana, ben] = await Promise.all([enter('ana', 'iPhone 13'), enter('ben', 'iPad (gen 7)')]);
-  step('both sign in on their own device');
+  assert.equal((await ask({ code: 'guess', action: 'join', seat: 'a', name: 'X' })).status, 403);
+  const ana = await enter('ana', 'iPhone 13');
+  assert.equal((await ask({ code: invite, action: 'join', seat: 'a', name: 'X' })).status, 409);
+  const ben = await enter('ben', 'iPad (gen 7)');
+  step('each person takes their own seat through the invite link');
+  assert.equal((await ask({ code: invite, action: 'join', seat: 'b', name: 'X' })).status, 403);
+  assert.equal((await admin.from('invite').select('*')).data.length, 0);
+  assert.equal((await admin.auth.admin.listUsers()).data.users.filter((u) => u.email.startsWith('x-')).length, 0);
+  step('the link stops working once both seats are taken');
+  await ana.reload(); await ana.getByRole('heading', { name: 'Secret Match' }).waitFor();
 
   // Everything the server ever tells Ben about picks, over HTTP or the live socket.
   const heard = []; let revealed = false;
@@ -93,17 +116,11 @@ try {
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page scrolls sideways');
   }
 
-  // Face ID, played by Chromium's virtual authenticator.
-  const cdp = await ana.context().newCDPSession(ana);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-  await ana.getByRole('button', { name: 'Tonight', exact: true }).click();
-  await ana.getByRole('button', { name: 'Set it up' }).click(); await ana.getByText('Done. Next time').waitFor();
   await ana.getByRole('button', { name: 'Diary', exact: true }).click(); await ana.locator('summary').click(); await ana.getByRole('button', { name: 'Sign out' }).click();
   await ana.getByRole('button', { name: 'Use Face ID or fingerprint' }).click();
   await ana.getByRole('button', { name: 'Diary', exact: true }).click(); await ana.locator('summary').click();
   assert.equal(await ana.getByLabel('Your name').inputValue(), 'Ana');
-  step('signing in with a passkey works');
+  step('signing out and back in with Face ID works');
   step('no script errors, no sideways scrolling');
 } catch (e) { failed = true; console.error('FAIL', e); } finally { await browser.close(); server.kill(); await wipe(); }
 process.exit(failed ? 1 : 0);
