@@ -84,10 +84,9 @@ export function useClub(userId: string) {
     return () => { clearTimeout(timer); db.removeChannel(ch); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', wake); };
   }, [refresh, userId]);
 
-  // If the live line drops, keep the match moving by checking every few seconds.
+  // Safety net: the live line can look healthy and still miss a message, so also check now and then.
   useEffect(() => {
-    if (live) return;
-    const t = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+    const t = setInterval(() => { if (!document.hidden) refresh(); }, live ? 10000 : 4000);
     return () => clearInterval(t);
   }, [live, refresh]);
 
