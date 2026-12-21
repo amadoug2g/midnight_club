@@ -1,10 +1,10 @@
 import type { Session } from '@supabase/supabase-js';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { AI, canPasskey, COLORS, configured, db, hasKey, ok, useClub } from './lib';
+import { AI, canPasskey, COLORS, configured, db, hasKey, ok, suggest, useClub } from './lib';
 import { loadTracks, mood, toggleSound, useSound } from './sound';
 import { Diary } from './Diary';
-import { FilmSheet, Shelf } from './Films';
+import { Deck, FilmSheet, QuickMenu, Shelf } from './Films';
 import { Join } from './Join';
 import { Tonight } from './Tonight';
 import { Usher } from './Usher';
@@ -93,8 +93,13 @@ function Club({ userId }: { userId: string }) {
   const [genre, setGenre] = useState<string | null>(null); // the genre currently setting the mood
   const [toast, setToast] = useState('');
   const [later, setLater] = useState(false);
+  const [menu, setMenu] = useState<string | null>(null), [deck, setDeck] = useState(false), [news, setNews] = useState('');
   const sound = useSound();
-  const film = club.film(open);
+  const film = club.film(open), quick = club.film(menu);
+  const { refresh } = club, seated = club.state === 'ready' && club.members.length === 2;
+  // Suggestions are a bonus: if they fail, the shelf still works.
+  const stock = useCallback(async (force = false) => { try { await suggest(refresh, force, setNews); } catch (e) { if (force) setToast((e as Error).message); } }, [refresh]);
+  useEffect(() => { if (seated) stock(); }, [seated, stock]);
 
   const trackKey = club.films.map((f) => f.track_id).filter(Boolean).join();
   useEffect(() => { loadTracks(trackKey ? trackKey.split(',').map(Number) : []); }, [trackKey]);
@@ -118,7 +123,7 @@ function Club({ userId }: { userId: string }) {
   };
   const act = async (job: () => Promise<unknown>) => { try { await job(); return true; } catch (e) { setToast((e as Error).message); return false; } };
   const watched = (id: string) => act(async () => { await ok(db.rpc('watched_together', { p_film: id })); await club.refresh(); setToast('Added to your diary. +100 XP'); });
-  const view = { club, open: setOpen, act, watched, setGenre, say: setToast };
+  const view = { club, open: setOpen, act, watched, setGenre, say: setToast, menu: setMenu, stock, news, deck: () => setDeck(true) };
 
   return (
     <>
@@ -137,6 +142,8 @@ function Club({ userId }: { userId: string }) {
       </main>
       <nav aria-label="Main">{TABS.filter(([id]) => AI || id !== 'usher').map(([id, label]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>{label}</button>)}</nav>
       {film && <FilmSheet key={film.id} film={film} {...view} close={() => setOpen(null)} />}
+      {quick && <QuickMenu key={quick.id} film={quick} {...view} close={() => setMenu(null)} />}
+      {deck && <Deck {...view} close={() => { setDeck(false); club.refresh(); stock(); }} />}
       <div className="toast" role="status" data-show={!!toast}>{toast}</div>
     </>
   );
@@ -144,4 +151,5 @@ function Club({ userId }: { userId: string }) {
 export type View = {
   club: ReturnType<typeof useClub>; open: (id: string | null) => void; act: (job: () => Promise<unknown>) => Promise<boolean>;
   watched: (id: string) => Promise<boolean>; setGenre: (g: string | null) => void; say: (s: string) => void;
+  /** Opens the three dots menu of a film. */ menu: (id: string) => void; stock: (force?: boolean) => Promise<void>; news: string; deck: () => void;
 };

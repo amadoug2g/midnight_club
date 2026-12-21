@@ -41,7 +41,7 @@ export function Diary(v: View) {
   </section>;
 }
 
-function Settings({ club, act, say }: View) {
+function Settings({ club, act, say, stock }: View) {
   const [rows, setRows] = useState<ImportRow[] | null>(null), [busy, setBusy] = useState('');
   const bare = club.films.filter((f) => !f.poster_url);
   const save = (job: (f: FormData) => Promise<unknown>, done: string) => async (e: FormEvent<HTMLFormElement>) => {
@@ -69,7 +69,7 @@ function Settings({ club, act, say }: View) {
       <button className="btn" onClick={() => act(async () => { const { error } = await db.auth.registerPasskey(); if (error) throw new Error('Face ID was not turned on. Try again.'); hasKey.set(); say('Done. Next time, just use Face ID or your fingerprint.'); })}>Set it up on this device</button></div>}
     <div><h3>Import from Notion</h3><p className="soft">Choose the CSV of your movie tracker. Watched films and ratings go to you only, and films you have not seen join the shelf.</p>
       <label className="btn file">Choose CSV<input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const r = readTracker(await f.text()); if (r.length) setRows(r); else say('No films found in that file.'); }} /></label>
-      {rows && <div className="row"><button className="btn main" disabled={!!busy} onClick={async () => { setBusy('Importing…'); await act(async () => { const n = await importTracker(club, rows); say(`Added ${n.films} films and ${n.reactions} watched entries.`); setRows(null); }); setBusy(''); }}>Import {rows.length} films ({rows.filter((r) => r.seen).length} watched)</button><button className="btn" onClick={() => setRows(null)}>Cancel</button></div>}</div>
+      {rows && <div className="row"><button className="btn main" disabled={!!busy} onClick={async () => { setBusy('Importing…'); await act(async () => { const n = await importTracker(club, rows); say(`Added ${n.films} films and ${n.reactions} watched entries.`); setRows(null); }); setBusy(''); stock(); }}>Import {rows.length} films ({rows.filter((r) => r.seen).length} watched)</button><button className="btn" onClick={() => setRows(null)}>Cancel</button></div>}</div>
     {bare.length > 0 && <div><h3>Missing posters</h3><button className="btn" disabled={!!busy} onClick={posters}>Find {bare.length} posters</button></div>}
     {busy && <p role="status">{busy}</p>}
     <button className="btn" onClick={() => canPasskey && !hasKey.get() ? say('Set up Face ID first, or you could not get back in.') : db.auth.signOut({ scope: 'local' })}>Sign out</button>

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { View } from './App';
-import { AI, ai, db, length, ok, pool, type Film, type Member } from './lib';
+import { AI, ai, db, GENRES, length, ok, pool, type Film, type Member } from './lib';
 import { Poster } from './Films';
 
 const DONE = 'midnight-club-seen-round';
@@ -26,7 +26,7 @@ export function Tonight(v: View & { toUsher: () => void }) {
     if (mine) return <section className="center">
       <Curtain shut><h2>Locked in</h2><p>Waiting for {name}</p></Curtain>
       <p className="soft">Your picks are sealed. This screen opens by itself the moment {name} locks theirs in.</p>{cancel}</section>;
-    return <Picker key={round.id} title={`${me.name}, pick up to 3`} films={pool(club, round.include_seen)} busy={busy} club={club}
+    return <Picker key={round.id} draft={round.id} menu={v.menu} title={`${me.name}, pick up to 3`} films={pool(club, round.include_seen)} busy={busy} club={club}
       note={theirs ? `${name} has locked in. Your turn.` : `${name} cannot see these until they have picked too.`}
       lock={(ids) => run(() => db.rpc('lock_picks', { p_round: round.id, p_films: ids }))} extra={cancel} />;
   }
@@ -35,7 +35,7 @@ export function Tonight(v: View & { toUsher: () => void }) {
     const film = club.film(round.winner_film_id);
     if (film) return <Reveal key={round.id} {...v} film={film} match={!!round.is_match} roundId={round.id}
       picks={club.members.map((m) => ({ who: m, ids: club.picks.find((p) => p.user_id === m.user_id)?.film_ids ?? [] }))}
-      again={() => { localStorage.setItem(DONE, round.id); setDone(round.id); }} />;
+      again={() => { localStorage.setItem(DONE, round.id); setDone(round.id); v.stock(); }} />;
   }
 
   const fan = club.films.filter((f) => f.source === 'house').slice(0, 10).filter((_, i) => i % 2 === 0);
@@ -43,24 +43,35 @@ export function Tonight(v: View & { toUsher: () => void }) {
     <div className="fan" aria-hidden="true">{fan.map((f, i) => <img key={f.id} src={f.poster_url!} alt="" style={{ '--i': i - 2, '--n': Math.abs(i - 2) } as React.CSSProperties} />)}</div>
     <h2 className="big">Secret Match</h2>
     <p className="soft">You each pick up to 3 films, on your own phones. Nothing is shown until you have both locked in.</p>
-    <label className="check"><input type="checkbox" checked={seen} onChange={(e) => setSeen(e.target.checked)} />Include films one of you has seen</label>
+    <label className="check"><input type="checkbox" checked={seen} onChange={(e) => setSeen(e.target.checked)} />Include films you have already seen</label>
     <button className="btn main huge" disabled={busy || !them} onClick={() => run(() => db.rpc('start_round', { p_include_seen: seen }))}>Start the match</button>
     {!them && <p className="soft">Your partner's seat is still empty. Finish the setup guide to add them.</p>}
-    <div className="row"><button className="btn" onClick={() => setPass({ step: 'first', seen, first: [], second: [] })}>One phone, pass it around</button>
+    {v.news && <p className="soft tiny" role="status">{v.news}…</p>}
+    <div className="row"><button className="btn" onClick={v.deck}>Seen it? Teach the club</button>
+      <button className="btn" onClick={() => setPass({ step: 'first', seen, first: [], second: [] })}>One phone, pass it around</button>
       {AI && <button className="btn" onClick={v.toUsher}>Ask the usher</button>}</div>
   </section>;
 }
 
-function Picker({ title, note, films, club, lock, extra, busy }: { title: string; note: string; films: Film[]; club: View['club']; lock: (ids: string[]) => void; extra: ReactNode; busy?: boolean }) {
-  const [ids, setIds] = useState<string[]>([]), [q, setQ] = useState(''), [max, setMax] = useState(40);
-  const list = films.filter((f) => f.title.toLowerCase().includes(q.toLowerCase().trim()));
-  const tap = (id: string) => setIds((l) => (l.includes(id) ? l.filter((x) => x !== id) : l.length < 3 ? [...l, id] : l));
+const DRAFT = 'midnight-club-draft';
+const LENGTHS: Record<string, number> = { 'Under 1h45': 105, 'Under 2h15': 135 };
+function Picker({ title, note, films, club, lock, extra, busy, menu, draft }: { title: string; note: string; films: Film[]; club: View['club']; lock: (ids: string[]) => void; extra: ReactNode; busy?: boolean; menu?: View['menu']; draft?: string }) {
+  // Unfinished picks stay on this phone only, so leaving the app does not lose them.
+  const [chosen, setIds] = useState<string[]>(() => { try { const d = JSON.parse(localStorage.getItem(DRAFT) ?? ''); return draft && d.round === draft ? d.ids : []; } catch { return []; } });
+  const [q, setQ] = useState(''), [max, setMax] = useState(40), [filter, setFilter] = useState('All');
+  useEffect(() => { if (draft) localStorage.setItem(DRAFT, JSON.stringify({ round: draft, ids: chosen })); }, [draft, chosen]);
+  const ids = chosen.filter((id) => films.some((f) => f.id === id));
+  const list = films.filter((f) => f.title.toLowerCase().includes(q.toLowerCase().trim()) &&
+    (filter === 'All' || (filter === 'For you two' ? f.source === 'reco' : filter in LENGTHS ? !!f.runtime && f.runtime <= LENGTHS[filter] : f.genre === filter)));
+  const tap = (id: string) => setIds(ids.includes(id) ? ids.filter((x) => x !== id) : ids.length < 3 ? [...ids, id] : ids);
+  const chips = ['All', ...(films.some((f) => f.source === 'reco') ? ['For you two'] : []), ...Object.keys(LENGTHS), ...GENRES.filter((g) => films.some((f) => f.genre === g))];
   return <section>
     <h2>{title}</h2><p className="soft" role="status">{note}</p>
     {films.length > 20 && <input type="search" placeholder="Find a film" aria-label="Find a film" value={q} onChange={(e) => setQ(e.target.value)} />}
-    <div className="grid">{list.slice(0, max).map((f) => <Poster key={f.id} film={f} club={club} picked={ids.includes(f.id)} onClick={() => tap(f.id)} />)}</div>
+    {films.length > 10 && <div className="chips">{chips.map((g) => <button key={g} aria-pressed={filter === g} onClick={() => { setFilter(g); setMax(40); }}>{g}</button>)}</div>}
+    <div className="grid">{list.slice(0, max).map((f) => <Poster key={f.id} film={f} club={club} menu={menu} picked={ids.includes(f.id)} onClick={() => tap(f.id)} />)}</div>
     {list.length > max && <button className="btn wide" onClick={() => setMax(max + 60)}>Show more ({list.length - max})</button>}
-    {!films.length && <p>No unseen films left. Go back and include films one of you has seen, or add new ones.</p>}
+    {!films.length ? <p>No unseen films left. Go back and include films you have seen, or add new ones.</p> : !list.length && <p className="soft">Nothing fits that filter.</p>}
     <div className="lockbar">{extra}<button className="btn main" disabled={!ids.length || busy} onClick={() => lock(ids)}>Lock in {ids.length} of 3</button></div>
   </section>;
 }
