@@ -77,7 +77,7 @@ function Club({ userId }: { userId: string }) {
   const go = (t: Tab) => {
     const move = () => { setTab(t); setGenre(null); scrollTo(0, 0); };
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!calm && document.startViewTransition) document.startViewTransition(() => flushSync(move)); else move();
+    if (!calm && document.startViewTransition) document.startViewTransition(() => flushSync(move)).ready.catch(() => {}); else move();
   };
   const act = async (job: () => Promise<unknown>) => { try { await job(); return true; } catch (e) { setToast((e as Error).message); return false; } };
   const watched = (id: string) => act(async () => { await ok(db.rpc('watched_together', { p_film: id })); await club.refresh(); setToast('Added to your diary. +100 XP'); });
