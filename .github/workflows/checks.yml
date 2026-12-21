@@ -1,0 +1,50 @@
+name: Checks
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Start a throwaway database
+        run: npx supabase start -x studio,imgproxy,logflare,vector,supavisor,postgres-meta,mailpit,edge-runtime,storage-api > /dev/null
+      - name: Hidden picks stay hidden
+        run: npm run test:rules
+      - name: Two people, two phones
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+
+  # Everything green: merge into main. Drafts and forks are never merged.
+  # GitHub does not let this token merge changes to workflow files, so a pull
+  # request that edits .github/workflows needs a manual merge.
+  merge:
+    needs: test
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --merge --match-head-commit "$SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
