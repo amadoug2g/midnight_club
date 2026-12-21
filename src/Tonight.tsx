@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { View } from './App';
 import { ai, db, length, ok, pool, type Film, type Member } from './lib';
 import { Poster } from './Films';
@@ -14,6 +14,9 @@ export function Tonight(v: View & { toUsher: () => void }) {
   const round = club.rounds[0];
   const name = them?.name ?? 'your partner';
   const run = async (job: () => PromiseLike<{ data: unknown; error: { message: string } | null }>) => { setBusy(true); await act(async () => { await ok(job()); await club.refresh(); }); setBusy(false); };
+
+  const phase = `${round?.id}${round?.status}${round?.locked_seats.includes(me.seat)}${done}`;
+  useEffect(() => { scrollTo(0, 0); }, [phase]);
 
   if (pass) return <PassPhone {...v} pass={pass} setPass={setPass} me={me} name={name} />;
 
