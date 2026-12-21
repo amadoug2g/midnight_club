@@ -39,7 +39,7 @@ async function user(email) {
   return c;
 }
 
-const TABLES = ['members', 'films', 'reactions', 'watches', 'rounds', 'picks', 'quiz_scores', 'ai_cache', 'ai_calls'];
+const TABLES = ['members', 'films', 'reactions', 'watches', 'rounds', 'picks', 'quiz_scores', 'ai_cache', 'ai_calls', 'invite'];
 const ANA = ['prisoners', 'silence', 'whiplash'];
 const made = new Set();
 let ana, ben, outsider;
@@ -68,7 +68,7 @@ function listen(table, seen, published) {
 
 try {
   [ana, ben, outsider] = await Promise.all(['ana', 'ben', 'outsider'].map((n) => user(`${n}@example.test`)));
-  ok(await admin.from('members').delete().eq('user_id', outsider.id));
+  ok(await admin.from('members').delete().not('user_id', 'in', `(${ana.id},${ben.id})`));
   ok(await admin.from('members').upsert([{ user_id: ana.id, seat: 'a', name: 'Ana' }, { user_id: ben.id, seat: 'b', name: 'Ben' }]));
   ok(await admin.from('rounds').update({ status: 'cancelled' }).eq('status', 'open'));
 
@@ -123,8 +123,8 @@ try {
     denied(await outsider.rpc('watched_together', { p_film: 'coco' }), 'watched_together');
   });
 
-  await test('members cannot read ai_cache / ai_calls', async () => {
-    for (const t of ['ai_cache', 'ai_calls']) for (const c of [ana, ben]) nothing(await c.from(t).select(), t);
+  await test('members cannot read ai_cache / ai_calls / invite', async () => {
+    for (const t of ['ai_cache', 'ai_calls', 'invite']) for (const c of [ana, ben]) nothing(await c.from(t).select(), t);
   });
 
   await test('Ben cannot write picks or rounds directly', async () => {

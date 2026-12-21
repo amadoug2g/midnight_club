@@ -29,7 +29,7 @@ One honest limit: whoever owns the Supabase dashboard is an admin. They could te
 
 - Vite, React and TypeScript, as a static site on Vercel
 - Supabase for login, database and live updates
-- One Supabase Edge Function, `club-ai`, which calls the Claude API and TMDB
+- Two Supabase Edge Functions: `club-ai`, which calls the Claude API and TMDB, and `club-join`, which seats the two members from a private invite link. AI features are hidden unless `VITE_CLUB_AI=on`
 
 ## Local development
 
@@ -57,6 +57,7 @@ npm run test:e2e     # the app from end to end
 | `public/` | Icons |
 | `supabase/migrations/` | The whole database: tables, rules and starter films |
 | `supabase/functions/club-ai/` | The only code that talks to Claude and TMDB |
+| `supabase/functions/club-join/` | Seats the two members, then closes the door |
 | `tests/` | Rule tests and end to end tests |
 | `docs/SETUP.md` | Step by step deployment |
 

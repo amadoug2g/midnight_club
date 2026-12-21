@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { View } from './App';
-import { ai, COLORS, db, GENRES, length, ok, type Club, type Film } from './lib';
+import { AI, ai, COLORS, db, GENRES, length, ok, type Club, type Film } from './lib';
 
 export function Poster({ film, club, onClick, picked, className = '' }: { film: Film; club?: Club; onClick?: () => void; picked?: boolean; className?: string }) {
   const [broken, setBroken] = useState(false);
@@ -109,7 +109,7 @@ export function FilmSheet({ film, club, act, watched, close }: View & { film: Fi
       : <button className="btn main" onClick={() => watched(film.id)}>We watched it together</button>}
       {film.source !== 'house' && <button className="btn" onClick={() => sure ? act(async () => { await ok(db.from('films').delete().eq('id', film.id)); close(); await club.refresh(); }) : setSure(true)}>{sure ? 'Tap again to delete it and its ratings' : 'Take off the shelf'}</button>}
     </div>
-    {both && !credits && <div className="after"><h3>After the credits</h3><p className="soft">Three things to talk about and a mini quiz. You have both seen it, so this one can discuss the whole film.</p>
+    {AI && both && !credits && <div className="after"><h3>After the credits</h3><p className="soft">Three things to talk about and a mini quiz. You have both seen it, so this one can discuss the whole film.</p>
       <button className="btn" disabled={busy} onClick={async () => { setBusy(true); await act(async () => setCredits(await ai<Credits>('credits', { film_id: film.id }))); setBusy(false); }}>{busy ? 'Rolling the credits…' : 'Open it'}</button></div>}
     {credits && <Quiz credits={credits} film={film} club={club} act={act} />}
   </Sheet>;
