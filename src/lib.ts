@@ -18,9 +18,11 @@ export type Seat = 'a' | 'b';
 export type Member = { user_id: string; seat: Seat; name: string };
 export type Film = {
   id: string; title: string; year: number | null; genre: string; runtime: number | null; director: string | null; score: number | null;
-  imdb_id: string | null; pitch: string | null; poster_url: string | null; track_id: number | null; source: 'house' | 'ours' | 'import'; created_at: string;
+  imdb_id: string | null; pitch: string | null; poster_url: string | null; track_id: number | null; source: 'house' | 'ours' | 'import' | 'reco'; created_at: string;
+  tmdb_id: number | null; looked_up: boolean; fit: number | null; why: Partial<Record<Seat, Reason | null>> | null;
 };
-export type Reaction = { film_id: string; user_id: string; seen: boolean; rating: number | null; seen_on: string | null; imported: boolean };
+export type Reason = { film: string; how: 'loved' | 'want' | 'picked' | 'seen' };
+export type Reaction = { film_id: string; user_id: string; seen: boolean; want: boolean; nope: boolean; rating: number | null; seen_on: string | null; imported: boolean };
 export type Watch = { film_id: string; watched_at: string };
 export type Round = {
   id: string; status: 'open' | 'revealed' | 'cancelled'; include_seen: boolean; locked_seats: Seat[];
@@ -44,11 +46,14 @@ export async function ok<T>(p: PromiseLike<{ data: T; error: { message: string }
   return data;
 }
 
-export async function ai<T>(action: string, body: object = {}): Promise<T> {
-  const { data, error } = await db.functions.invoke('club-ai', { body: { action, ...body } });
+export const ai = <T>(action: string, body: object = {}) => server<T>('club-ai', action, body);
+/** The free recommendations: no paid AI involved. */
+export const reco = <T>(action: string, body: object = {}) => server<T>('club-reco', action, body);
+async function server<T>(name: string, action: string, body: object): Promise<T> {
+  const { data, error } = await db.functions.invoke(name, { body: { action, ...body } });
   if (error) {
     const why = await (error as { context?: Response }).context?.json?.().catch(() => null);
-    throw new Error(why?.error || 'The usher is not answering. Is the club-ai function deployed?');
+    throw new Error(why?.error || 'The club is not answering right now. Try again in a moment.');
   }
   return data as T;
 }
@@ -104,7 +109,7 @@ export function useClub(userId: string) {
   const patch = async (film_id: string, change: Partial<Reaction>) => {
     // Show it at once, then save, then trust the database.
     setData((d) => {
-      const old = d.reactions.find((r) => r.film_id === film_id && r.user_id === userId) ?? { film_id, user_id: userId, seen: false, rating: null, seen_on: null, imported: false };
+      const old = d.reactions.find((r) => r.film_id === film_id && r.user_id === userId) ?? { film_id, user_id: userId, seen: false, want: false, nope: false, rating: null, seen_on: null, imported: false };
       return { ...d, reactions: [...d.reactions.filter((r) => r !== old), { ...old, ...change }] };
     });
     try { await ok(db.from('reactions').upsert({ film_id, user_id: userId, ...change })); } finally { await refresh(); }
@@ -114,8 +119,38 @@ export function useClub(userId: string) {
 export type Club = ReturnType<typeof useClub>;
 
 /** Films that can be played tonight. */
-export const pool = (c: Club, includeSeen: boolean) =>
-  c.films.filter((f) => !c.watched(f.id) && (includeSeen || !c.reactions.some((r) => r.film_id === f.id && r.seen)));
+export const pool = (c: Club, includeSeen: boolean) => {
+  const all = (key: 'seen' | 'nope') => new Set(c.reactions.filter((r) => r[key]).map((r) => r.film_id));
+  const seen = all('seen'), nope = all('nope');
+  return c.films.filter((f) => !nope.has(f.id) && (includeSeen || (!seen.has(f.id) && !c.watched(f.id)))).sort((a, b) => order(c, b) - order(c, a));
+};
+export const wants = (c: Club, id: string) => c.members.filter((m) => c.react(id, m)?.want);
+/** Best first: what you both want, what one of you wants, then what suits you both. */
+const order = (c: Club, f: Film) => wants(c, f.id).length * 2 + (f.fit ?? 0);
+/** "Amadou loved Prisoners, Ami wants WALL-E" */
+export const because = (c: Club, f: Film) => {
+  const say = { loved: 'loved', want: 'wants to see', picked: 'picked', seen: 'has seen' };
+  return c.members.flatMap((m) => { const w = f.why?.[m.seat]; return w ? [`${m.name} ${say[w.how]} ${w.film}`] : []; }).join(', and ');
+};
+
+/** Keeps suggestions fresh. The server decides if there is anything to do, so calling this often is fine. */
+let working: Promise<void> | null = null;
+export function suggest(refresh: () => Promise<void>, force = false, tell: (s: string) => void = () => {}) {
+  return (working ??= (async () => {
+    try {
+      for (let i = 0, left = 1; left && i < 60; i++) { left = (await reco<{ left: number }>('match')).left; if (left) tell(`Finding posters, ${left} to go`); }
+      tell('Choosing films for you two');
+      const { learning } = await reco<{ learning: number }>('refresh', { force });
+      await refresh();
+      if (!learning) return;
+      let read = 0;
+      // The model may be cut short on the free plan. What it has read is kept, so carry on next time.
+      for (let i = 0, left = learning, slips = 0; left && i < 40 && slips < 3; i++)
+        try { left = (await reco<{ left: number }>('learn')).left; read++; tell(`Reading the stories, ${left} to go`); } catch { slips++; }
+      if (read) { await reco('refresh', { force: true }); await refresh(); }
+    } finally { working = null; tell(''); }
+  })());
+}
 
 /* ------------------------------------------------------ Notion CSV import */
 export function parseCSV(text: string): Record<string, string>[] {

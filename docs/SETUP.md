@@ -34,7 +34,7 @@ A password manager is very helpful too.
 1. In GitHub, open `supabase/migrations/20261221000000_club.sql`. Use the copy button to copy the whole file.
 2. In Supabase, open **SQL Editor** and start a new query.
 3. Paste everything, then press **Run**.
-4. Do the same with `supabase/migrations/20261221000001_invite.sql`.
+4. Do the same with `supabase/migrations/20261221000001_invite.sql`, then `supabase/migrations/20261221000002_reco.sql`.
 
 You should see a success message each time. Run each file only once.
 
@@ -57,23 +57,23 @@ values (encode(sha256(convert_to('YOUR_CODE', 'UTF8')), 'hex'));
 
 Your link is your app address followed by `/#join=YOUR_CODE`. Send it only to the other person, and never put it in the code or the repository.
 
-## 5. Add the two helper functions
+## 5. Add the three helper functions
 
-`club-join` opens the door for your invite link. `club-ai` handles film search, and the AI features if you turn them on.
+`club-join` opens the door for your invite link. `club-reco` suggests films for both of you, for free. `club-ai` handles film search, and the AI features if you turn them on.
 
 1. In Supabase, go to **Edge Functions**.
 2. Choose **Deploy a new function > Via Editor**.
 3. Name it exactly `club-ai`.
 4. Delete the sample code. In GitHub, copy all of `supabase/functions/club-ai/index.ts` and paste it in.
 5. Turn off **Verify JWT** for the function (it checks who you are by itself), then press **Deploy**.
-6. Do the same for `club-join`, using `supabase/functions/club-join/index.ts`.
+6. Do the same for `club-join` and `club-reco`, using the `index.ts` file in each folder of `supabase/functions`.
 
 Then open **Edge Functions > Secrets** and add the ones you want:
 
 | Name | What it is |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | For the AI features. They stay hidden until you also set `VITE_CLUB_AI` to `on` in Vercel and redeploy. |
-| `TMDB_API_KEY` | Posters and film search. The short key or the long token both work. |
+| `TMDB_API_KEY` | Posters, film search and suggestions. The short key or the long token both work. |
 | `CLUB_AI_DAILY_LIMIT` | Optional. AI requests per day for the whole club. Default is 40. |
 | `CLUB_AI_MODEL` | Optional. Use a different Claude model. |
 

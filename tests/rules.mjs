@@ -39,7 +39,7 @@ async function user(email) {
   return c;
 }
 
-const TABLES = ['members', 'films', 'reactions', 'watches', 'rounds', 'picks', 'quiz_scores', 'ai_cache', 'ai_calls', 'invite'];
+const TABLES = ['members', 'films', 'reactions', 'watches', 'rounds', 'picks', 'quiz_scores', 'ai_cache', 'ai_calls', 'invite', 'passes'];
 const ANA = ['prisoners', 'silence', 'whiplash'];
 const made = new Set();
 let ana, ben, outsider;
@@ -72,6 +72,13 @@ try {
   ok(await admin.from('members').upsert([{ user_id: ana.id, seat: 'a', name: 'Ana' }, { user_id: ben.id, seat: 'b', name: 'Ben' }]));
   ok(await admin.from('rounds').update({ status: 'cancelled' }).eq('status', 'open'));
 
+  await test('only the server restocks suggestions, and never during a round', async () => {
+    for (const c of [anon, ana, outsider]) denied(await c.rpc('restock', { p_new: [], p_fit: [] }), 'restock');
+    denied(await ana.from('films').update({ fit: 1 }).eq('id', 'coco'), 'set fit');
+    denied(await ana.from('films').insert({ title: 'X', source: 'reco' }), 'insert reco');
+    const r = await start(); assert.equal(ok(await admin.rpc('restock', { p_new: [], p_fit: [] })), false);
+    ok(await ana.rpc('cancel_round', { p_round: r.id })); assert.equal(ok(await admin.rpc('restock', { p_new: [], p_fit: [] })), true);
+  });
   await test('house shelf: 10 films, max 2 per genre', async () => {
     const films = ok(await ana.from('films').select('genre').eq('source', 'house'));
     assert.equal(films.length, 10);
@@ -123,8 +130,8 @@ try {
     denied(await outsider.rpc('watched_together', { p_film: 'coco' }), 'watched_together');
   });
 
-  await test('members cannot read ai_cache / ai_calls / invite', async () => {
-    for (const t of ['ai_cache', 'ai_calls', 'invite']) for (const c of [ana, ben]) nothing(await c.from(t).select(), t);
+  await test('members cannot read ai_cache / ai_calls / invite / passes', async () => {
+    for (const t of ['ai_cache', 'ai_calls', 'invite', 'passes']) for (const c of [ana, ben]) nothing(await c.from(t).select(), t);
   });
 
   await test('Ben cannot write picks or rounds directly', async () => {
