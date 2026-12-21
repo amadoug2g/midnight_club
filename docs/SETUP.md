@@ -126,11 +126,19 @@ Vercel publishes the `main` branch. Every later change that reaches `main` goes 
 
 Copy your Vercel address (it ends in `.vercel.app`). In Supabase, go to **Authentication > URL Configuration**, set **Site URL** to that address, and save.
 
+Then switch on Face ID and fingerprint sign-in. In Supabase, open the **Authentication** settings and look for **Passkeys**. Turn it on and enter:
+
+- **Relying party name:** The Midnight Club
+- **Relying party ID:** your address without `https://`, for example `your-app.vercel.app`
+- **Origins:** your full address, for example `https://your-app.vercel.app`
+
+Passkeys only work on the address they were created for. If you change the address later, you each sign in with your password once and set up Face ID again.
+
 ## 8. Sign in and install
 
 Do this on both phones:
 
-1. Open the Vercel address and sign in.
+1. Open the Vercel address and sign in with your password. When the app offers Face ID or fingerprint, press **Set it up**.
 2. Go to the **Diary** tab, open **Settings** near the bottom, and change your password. It needs at least 10 characters.
 3. Add the app to your home screen:
    - **iPhone or iPad:** in Safari, tap **Share > Add to Home Screen**

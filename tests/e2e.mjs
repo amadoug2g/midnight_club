@@ -92,6 +92,18 @@ try {
     assert.deepEqual(p.problems, []);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page scrolls sideways');
   }
+
+  // Face ID, played by Chromium's virtual authenticator.
+  const cdp = await ana.context().newCDPSession(ana);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator', { options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  await ana.getByRole('button', { name: 'Tonight', exact: true }).click();
+  await ana.getByRole('button', { name: 'Set it up' }).click(); await ana.getByText('Done. Next time').waitFor();
+  await ana.getByRole('button', { name: 'Diary', exact: true }).click(); await ana.locator('summary').click(); await ana.getByRole('button', { name: 'Sign out' }).click();
+  await ana.getByRole('button', { name: 'Use Face ID or fingerprint' }).click();
+  await ana.getByRole('button', { name: 'Diary', exact: true }).click(); await ana.locator('summary').click();
+  assert.equal(await ana.getByLabel('Your name').inputValue(), 'Ana');
+  step('signing in with a passkey works');
   step('no script errors, no sideways scrolling');
 } catch (e) { failed = true; console.error('FAIL', e); } finally { await browser.close(); server.kill(); await wipe(); }
 process.exit(failed ? 1 : 0);

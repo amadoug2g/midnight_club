@@ -26,6 +26,29 @@ const Loading = () => <div className="door"><p className="soft" role="status">Re
 const Notice = ({ title, children }: { title: string; children: React.ReactNode }) => <div className="door"><Sign /><h2>{title}</h2><p className="soft">{children}</p></div>;
 const Sign = () => <h1 className="sign"><small>The</small>Midnight Club</h1>;
 
+const KEYED = 'midnight-club-passkey'; // this device has a passkey, or its owner said no thanks
+const canPasskey = 'PublicKeyCredential' in window;
+
+/** Null when the person simply closed the Face ID prompt. */
+const passkeyProblem = (e: { name?: string; message: string; code?: string }) =>
+  /abort|cancel|not allowed|timed out/i.test(`${e.name} ${e.code} ${e.message}`) ? null
+    : 'That did not work on this device. Use your password, then set up Face ID again.';
+
+function PasskeyOffer({ say }: { say: (s: string) => void }) {
+  const [show, setShow] = useState(canPasskey && !localStorage.getItem(KEYED)), [busy, setBusy] = useState(false);
+  if (!show) return null;
+  const done = () => { localStorage.setItem(KEYED, '1'); setShow(false); };
+  const add = async () => {
+    setBusy(true);
+    const { error } = await db.auth.registerPasskey();
+    setBusy(false);
+    if (!error) { done(); say('Done. Next time, just use Face ID or your fingerprint.'); }
+    else { const why = passkeyProblem(error); if (why) say('Could not set that up here. Your password still works.'); }
+  };
+  return <aside className="offer"><p><b>Skip the password next time?</b> Sign in with Face ID or your fingerprint.</p>
+    <div className="row"><button className="btn small main" disabled={busy} onClick={add}>Set it up</button><button className="btn small" onClick={done}>No thanks</button></div></aside>;
+}
+
 function Login() {
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -35,15 +58,23 @@ function Login() {
     if (error) setError(/invalid/i.test(error.message) ? 'That email and password do not match. Try again.' : 'Could not reach the club. Check your connection and try again.');
     setBusy(false);
   };
+  const passkey = async () => {
+    setBusy(true); setError('');
+    const { error } = await db.auth.signInWithPasskey();
+    if (error) setError(passkeyProblem(error) ?? ''); else localStorage.setItem(KEYED, '1');
+    setBusy(false);
+  };
   return (
     <div className="door">
       <Sign />
       <p className="soft">Members only. There are two of them.</p>
+      {canPasskey && <button className="btn main huge" disabled={busy} onClick={passkey}>Use Face ID or fingerprint</button>}
+      {canPasskey && <p className="soft">First time on this device? Use your password once.</p>}
       <form onSubmit={submit}>
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn main" disabled={busy}>{busy ? 'Checking the list…' : 'Come in'}</button>
+        <button className={canPasskey ? 'btn' : 'btn main'} disabled={busy}>{busy ? 'Checking the list…' : 'Come in'}</button>
       </form>
     </div>
   );
@@ -93,6 +124,7 @@ function Club({ userId }: { userId: string }) {
         ? <>Playing <a href={sound.now.trackViewUrl} target="_blank" rel="noopener noreferrer">{sound.now.trackName}, {sound.now.artistName}</a> (Apple Music preview)</>
         : 'Looking for a soundtrack…'}</p>}
       <main key={tab}>
+        {tab === 'tonight' && <PasskeyOffer say={setToast} />}
         {tab === 'tonight' && <Tonight {...view} toUsher={() => go('usher')} />}
         {tab === 'shelf' && <Shelf {...view} />}
         {tab === 'usher' && <Usher {...view} />}
