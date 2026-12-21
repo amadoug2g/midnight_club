@@ -34,8 +34,9 @@ A password manager is very helpful too.
 1. In GitHub, open `supabase/migrations/20261221000000_club.sql`. Use the copy button to copy the whole file.
 2. In Supabase, open **SQL Editor** and start a new query.
 3. Paste everything, then press **Run**.
+4. Do the same with `supabase/migrations/20261221000001_invite.sql`.
 
-You should see a success message. Run this file only once.
+You should see a success message each time. Run each file only once.
 
 ## 3. Close the door to strangers
 
@@ -43,51 +44,35 @@ Go to **Authentication > Sign In / Providers**. Turn **off** "Allow new users to
 
 Do not skip this.
 
-## 4. Create the two accounts
+## 4. Make your private invite link
 
-1. Go to **Authentication > Users**.
-2. Choose **Add user > Create new user**.
-3. Enter the first email and a temporary password. Tick **Auto Confirm User**. Create it.
-4. Do the same for the second person.
+Nobody signs up and nobody needs an email or password. One private link lets each of you choose a seat, and it stops working once both seats are taken.
 
-Now give each account a seat. Open the **SQL Editor**, paste this, and replace `EMAIL_ONE`, `NAME_ONE`, `EMAIL_TWO` and `NAME_TWO`. Keep the quote marks. Names can be up to 20 characters.
+Make up a long random code of letters and numbers (a password manager can generate one, 30 characters or more). In the **SQL Editor**, run this with your code in place of `YOUR_CODE`. Only a fingerprint of the code is stored.
 
 ```sql
-insert into public.members (user_id, seat, name)
-select id, 'a', 'NAME_ONE' from auth.users where email = lower('EMAIL_ONE');
-
-insert into public.members (user_id, seat, name)
-select id, 'b', 'NAME_TWO' from auth.users where email = lower('EMAIL_TWO');
+insert into public.invite (code_hash)
+values (encode(sha256(convert_to('YOUR_CODE', 'UTF8')), 'hex'));
 ```
 
-Press **Run**. Then check your work with this:
+Your link is your app address followed by `/#join=YOUR_CODE`. Send it only to the other person, and never put it in the code or the repository.
 
-```sql
-select m.seat, m.name, u.email
-from public.members m
-join auth.users u on u.id = m.user_id
-order by m.seat;
-```
+## 5. Add the two helper functions
 
-You must see **exactly 2 rows**. If one is missing, that email had a typo. Run only that person's `insert` again with the right email.
-
-Type real emails only inside Supabase. Never put them in the code or the repository.
-
-## 5. Add the helper function
-
-This small program talks to Claude and TMDB for you.
+`club-join` opens the door for your invite link. `club-ai` handles film search, and the AI features if you turn them on.
 
 1. In Supabase, go to **Edge Functions**.
 2. Choose **Deploy a new function > Via Editor**.
 3. Name it exactly `club-ai`.
 4. Delete the sample code. In GitHub, copy all of `supabase/functions/club-ai/index.ts` and paste it in.
-5. Press **Deploy**.
+5. Turn off **Verify JWT** for the function (it checks who you are by itself), then press **Deploy**.
+6. Do the same for `club-join`, using `supabase/functions/club-join/index.ts`.
 
 Then open **Edge Functions > Secrets** and add the ones you want:
 
 | Name | What it is |
 | --- | --- |
-| `ANTHROPIC_API_KEY` | Turns on the AI features |
+| `ANTHROPIC_API_KEY` | For the AI features. They stay hidden until you also set `VITE_CLUB_AI` to `on` in Vercel and redeploy. |
 | `TMDB_API_KEY` | Posters and film search. The short key or the long token both work. |
 | `CLUB_AI_DAILY_LIMIT` | Optional. AI requests per day for the whole club. Default is 40. |
 | `CLUB_AI_MODEL` | Optional. Use a different Claude model. |
@@ -98,7 +83,7 @@ Good to know:
 
 - The default model needs 30-day data retention to be allowed on your Anthropic account.
 - It is a good idea to set a spend limit in the Anthropic Console.
-- **What Claude receives:** your first names (as typed in step 4), film titles and details, ratings and moods. Not your email addresses.
+- **What Claude receives:** your first names (as typed when you joined), film titles and details, ratings and moods. Not your email addresses.
 
 ## 6. Put the app online with Vercel
 
@@ -132,17 +117,19 @@ Then switch on Face ID and fingerprint sign-in. In Supabase, open the **Authenti
 - **Relying party ID:** your address without `https://`, for example `your-app.vercel.app`
 - **Origins:** your full address, for example `https://your-app.vercel.app`
 
-Passkeys only work on the address they were created for. If you change the address later, you each sign in with your password once and set up Face ID again.
+Passkeys only work on the address they were created for. Choose the address before you both join: changing it later means setting up Face ID again.
 
-## 8. Sign in and install
+## 8. Take your seats and install
 
-Do this on both phones:
+Each of you, on your own phone:
 
-1. Open the Vercel address and sign in with your password. When the app offers Face ID or fingerprint, press **Set it up**.
-2. Go to the **Diary** tab, open **Settings** near the bottom, and change your password. It needs at least 10 characters.
+1. Open the private invite link in **Safari** (iPhone, iPad) or **Chrome** (Android).
+2. Choose your seat, type your name, then turn on Face ID or fingerprint. You stay signed in after that.
 3. Add the app to your home screen:
    - **iPhone or iPad:** in Safari, tap **Share > Add to Home Screen**
    - **Android:** in Chrome, open the menu and tap **Install app**
+
+The home screen app may ask for Face ID once, the first time you open it.
 
 ## 9. The five minute secret test
 
@@ -173,9 +160,8 @@ After importing, **Find posters** in Settings can fill in missing posters (needs
 | --- | --- |
 | A blank page, or login cannot reach the club | Check both variables in Vercel for typos and spaces. Then redeploy. Changes only apply to new deployments. |
 | Vercel build fails or shows almost nothing | Check that the project publishes the `main` branch, and that `main` contains the `src` folder. |
-| "That email and password do not match" | Check the user in **Authentication > Users**. You can reset it, or delete and recreate the user, then seat them again. |
-| "No seat found" | Run the check in step 4. You need exactly 2 rows. |
-| "Your partner's seat is still empty" | The second account was not seated. See step 4. |
+| "This invite link is no longer valid" | Both seats are taken, or the link was cut off when copied. If you are already a member, open the app address and use Face ID. |
+| "Your partner's seat is still empty" | They have not opened the invite link yet. |
 | "The usher has not been hired yet" | Add `ANTHROPIC_API_KEY` in step 5. |
 | "Film search is not set up" | Add `TMDB_API_KEY` in step 5. You can also type films in by hand. |
 | "The AI key was refused" | Paste the Anthropic key again. |
@@ -187,7 +173,7 @@ After importing, **Find posters** in Settings can fill in missing posters (needs
 ## Updating the app
 
 - **The app:** when new code lands on your production branch in GitHub, Vercel publishes it automatically.
-- **The function:** if `club-ai/index.ts` changed, paste the new version into the Supabase editor and deploy again.
+- **The functions:** if a file in `supabase/functions` changed, paste the new version into the Supabase editor and deploy again.
 - **The database:** if a **new** file appears in `supabase/migrations`, run only that new file in the SQL Editor. Do not rerun old ones.
 
 ## About the free tiers
@@ -202,4 +188,5 @@ If a key shows up somewhere it should not, replace it right away. Deleting the m
 - **TMDB:** reset the key in your TMDB API settings. Update `TMDB_API_KEY` in Supabase.
 - **Supabase secret or `service_role` key:** this is the serious one. In the API key settings, rotate or revoke it, following Supabase's instructions. Then check that the app and the usher still work.
 - **Publishable or anon key:** this one is meant to be public. No panic. If you do change it, update `VITE_SUPABASE_KEY` in Vercel and redeploy.
-- **Database or account passwords:** change them in Supabase, or in the app under **Diary > Settings**.
+- **Invite link:** if it leaks before both seats are taken, run `delete from public.invite;` and make a new one (step 4).
+- **Database password:** change it in Supabase.
