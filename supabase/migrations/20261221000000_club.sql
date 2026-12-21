@@ -183,9 +183,12 @@ begin
 
   select count(*) into n from public.picks where round_id = r.id;
   if n = 2 then
+    -- Joined to films so a film taken off the shelf mid-round is never drawn.
     select array_agg(s.x) into in_common from (
-      select u.x from public.picks p cross join lateral unnest(p.film_ids) as u(x) where p.round_id = r.id group by u.x having count(*) = 2) s;
-    select array_agg(distinct u.x) into choices from public.picks p cross join lateral unnest(p.film_ids) as u(x) where p.round_id = r.id;
+      select u.x from public.picks p cross join lateral unnest(p.film_ids) as u(x)
+      join public.films f on f.id = u.x where p.round_id = r.id group by u.x having count(*) = 2) s;
+    select array_agg(distinct u.x) into choices from public.picks p cross join lateral unnest(p.film_ids) as u(x)
+      join public.films f on f.id = u.x where p.round_id = r.id;
     choices := coalesce(in_common, choices);
     update public.rounds set status = 'revealed', revealed_at = now(), is_match = in_common is not null,
       winner_film_id = choices[1 + floor(random() * cardinality(choices))::int]
