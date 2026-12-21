@@ -118,6 +118,8 @@ Then:
    - `VITE_SUPABASE_KEY`: your publishable or anon key
 4. Press **Deploy**.
 
+If you connected Supabase to this project through Vercel's Storage or Integrations page, the values may already be there as `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `..._PUBLISHABLE_KEY`). The app reads those too, so you can skip step 3.
+
 Vercel publishes the `main` branch. Every later change that reaches `main` goes live by itself.
 
 ## 7. Tell Supabase your web address

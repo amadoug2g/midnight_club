@@ -1,7 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const url = import.meta.env.VITE_SUPABASE_URL, key = import.meta.env.VITE_SUPABASE_KEY;
+// The NEXT_PUBLIC names are what Vercel's Supabase integration fills in by itself. All of these are browser-safe.
+const env = import.meta.env;
+const url = env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+const key = env.VITE_SUPABASE_KEY || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 export const configured = !!url && !!key;
 export const db = createClient(url || 'http://localhost', key || 'missing');
 
