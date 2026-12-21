@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { View } from './App';
-import { ai, db, length, ok, pool, type Film, type Member } from './lib';
+import { AI, ai, db, length, ok, pool, type Film, type Member } from './lib';
 import { Poster } from './Films';
 
 const DONE = 'midnight-club-seen-round';
@@ -47,7 +47,7 @@ export function Tonight(v: View & { toUsher: () => void }) {
     <button className="btn main huge" disabled={busy || !them} onClick={() => run(() => db.rpc('start_round', { p_include_seen: seen }))}>Start the match</button>
     {!them && <p className="soft">Your partner's seat is still empty. Finish the setup guide to add them.</p>}
     <div className="row"><button className="btn" onClick={() => setPass({ step: 'first', seen, first: [], second: [] })}>One phone, pass it around</button>
-      <button className="btn" onClick={v.toUsher}>Ask the usher</button></div>
+      {AI && <button className="btn" onClick={v.toUsher}>Ask the usher</button>}</div>
   </section>;
 }
 
@@ -82,7 +82,7 @@ function Reveal({ club, open, act, watched, film, match, picks, again, roundId }
       <div><small>{end ? 'Ends around' : 'Admit'}</small><b>{end ?? 'Two'}</b></div></div>
     <div className="row"><button className="btn main" disabled={!!club.watched(show.id)} onClick={() => watched(show.id)}>{club.watched(show.id) ? 'In your diary' : 'We watched it'}</button>
       <button className="btn" onClick={again}>New round</button></div>
-    {!match && !deal && roundId && <button className="btn" disabled={busy} onClick={async () => { setBusy(true); await act(async () => setDeal(await ai('compromise', { round_id: roundId }))); setBusy(false); }}>{busy ? 'The usher is thinking…' : 'Let the usher settle it'}</button>}
+    {AI && !match && !deal && roundId && <button className="btn" disabled={busy} onClick={async () => { setBusy(true); await act(async () => setDeal(await ai('compromise', { round_id: roundId }))); setBusy(false); }}>{busy ? 'The usher is thinking…' : 'Let the usher settle it'}</button>}
     <div className="both">{picks.map(({ who, ids }) => <div key={who.seat}><h3><i className={`av ${who.seat}`}>{who.name[0]}</i>{who.name} picked</h3>
       <div className="mini">{ids.map((id) => { const f = club.film(id); return f && <Poster key={id} film={f} onClick={() => open(id)} />; })}</div></div>)}</div>
   </section>;

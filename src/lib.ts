@@ -6,6 +6,12 @@ const env = import.meta.env;
 const url = env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
 const key = env.VITE_SUPABASE_KEY || env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 export const configured = !!url && !!key;
+/** The AI features are built but switched off. Set VITE_CLUB_AI=on to show them. */
+export const AI = env.VITE_CLUB_AI === 'on';
+/** Face ID, fingerprint or another passkey. */
+export const canPasskey = 'PublicKeyCredential' in window;
+/** Remembers that this device can get back in with a passkey. */
+export const hasKey = { get: () => !!localStorage.getItem('midnight-club-passkey'), set: () => localStorage.setItem('midnight-club-passkey', '1') };
 export const db = createClient(url || 'http://localhost', key || 'missing');
 
 export type Seat = 'a' | 'b';
